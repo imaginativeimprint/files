@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PredRoute-X dashboard</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--ink:#1c1f26;--mut:#5b6472;--line:#d9dde3;--head:#1f2a44}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d2127;--ink:#e8eaee;--mut:#9aa3b0;--line:#323844;--head:#0f1a30}}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--head);color:#fff;padding:12px 20px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+header h1{font-size:18px;margin:0 12px 0 0}
+button,select{font:inherit;padding:5px 10px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button.on{background:#2f6fed;color:#fff;border-color:#2f6fed}
+main{display:flex;gap:16px;padding:16px;flex-wrap:wrap}
+.panel{flex:1 1 440px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.panel h2{font-size:15px;margin:0 0 6px}
+svg{width:100%;height:auto;background:transparent}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+.stat{border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.stat b{display:block;font-size:18px}.stat span{font-size:11px;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:3px 4px;border-bottom:1px solid var(--line);text-align:left}
+.legend{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);padding:0 20px 8px}
+.bar{width:160px;height:10px;border-radius:5px;background:linear-gradient(90deg,hsl(120,75%,45%),hsl(60,75%,45%),hsl(0,75%,45%))}
+#msg{color:var(--mut);padding:0 20px}
+</style></head><body>
+<header>
+  <h1>PredRoute-X</h1>
+  <button id="bLive">Live</button><button id="bRep">Replay &amp; compare</button>
+  <span id="repCtl" style="display:none;gap:8px;align-items:center">
+    A <select id="selA"></select> B <select id="selB"></select>
+    <button id="bPlay">Pause</button>
+    <select id="spd"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>
+    <input id="slider" type="range" min="0" max="0" value="0" style="width:180px"><span id="tt"></span>
+  </span>
+</header>
+<div class="legend">Link utilisation: <span>0%</span><span class="bar"></span><span>100%+</span> &nbsp; (arrows show direction; red = micro-congestion above 80%)</div>
+<div id="msg"></div>
+<main><div class="panel" id="pa"></div><div class="panel" id="pb" style="display:none"></div></main>
+<script>
+const N=3,W=540,H=400;
+const pos=i=>({x:90+((i-1)%N)*180,y:70+Math.floor((i-1)/N)*130});
+const sw=n=>parseInt(n.slice(1));
+const col=u=>`hsl(${Math.round(120*(1-Math.min(u,1)))},75%,45%)`;
+const fmt=(v,d='')=>v===null||v===undefined?'–':v+d;
+function makePanel(root){root.innerHTML='<h2></h2><svg viewBox="0 0 '+W+' '+H+'"></svg><div class="stats"></div><div class="flows"></div>';
+  return{h:root.querySelector('h2'),svg:root.querySelector('svg'),stats:root.querySelector('.stats'),flows:root.querySelector('.flows')}}
+const PA=makePanel(document.getElementById('pa')),PB=makePanel(document.getElementById('pb'));
+function draw(P,title,links,f){
+  let s='';
+  links.forEach((l,i)=>{
+    const a=pos(sw(l[0])),b=pos(sw(l[1])),dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),nx=-dy/len,ny=dx/len;
+    const o=sw(l[0])<sw(l[1])?7:-7,x1=a.x+nx*o,y1=a.y+ny*o,x2=b.x+nx*o,y2=b.y+ny*o,u=f.util[i]||0;
+    const mx=x1+(x2-x1)*.62,my=y1+(y2-y1)*.62,ux=dx/len,uy=dy/len;
+    s+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col(u)}" stroke-width="${3+7*Math.min(u,1.2)}" stroke-linecap="round"><title>${l[0]}→${l[1]}: ${(u*100).toFixed(0)}% (committed ${(f.commit[i]*100).toFixed(0)}%)</title></line>`;
+    s+=`<polygon fill="${col(u)}" stroke="#0006" stroke-width=".5" points="${mx+ux*7},${my+uy*7} ${mx-ux*4+nx*5},${my-uy*4+ny*5} ${mx-ux*4-nx*5},${my-uy*4-ny*5}"/>`;
+  });
+  for(let i=1;i<=9;i++){const p=pos(i);
+    s+=`<rect x="${p.x-17}" y="${p.y-17}" width="34" height="34" rx="7" fill="#2b3a5c" stroke="#fff" stroke-width="1.5"/><text x="${p.x}" y="${p.y+4}" text-anchor="middle" fill="#fff" font-size="12" font-weight="600">s${i}</text>`;
+    s+=`<text x="${p.x}" y="${p.y+34}" text-anchor="middle" fill="currentColor" font-size="10" opacity=".7">h${i}</text>`;}
+  P.svg.innerHTML=s;P.h.textContent=title;
+  const st=[['time',fmt(f.t,' s')],['flows now',f.flows.length+' / '+f.started],['congested s',f.cong],['loss',fmt(f.loss,' %')],['RTT',fmt(f.rtt,' ms')],['throughput',fmt(f.thr,' Mbps')]];
+  P.stats.innerHTML=st.map(x=>`<div class="stat"><b>${x[1]}</b><span>${x[0]}</span></div>`).join('');
+  P.flows.innerHTML='<table><tr><th>flow</th><th>rate</th><th>path</th></tr>'+f.flows.map(x=>`<tr><td>h${x.src}→h${x.dst}</td><td>${x.rate} Mbps</td><td>${x.path.join('→')}</td></tr>`).join('')+'</table>';
+}
+const $=id=>document.getElementById(id);let mode='live',timer=null,liveTimer=null,A=null,B=null,idx=0,playing=true,index=[];
+async function pollLive(){try{const r=await fetch('live.json?'+Date.now(),{cache:'no-store'});const d=await r.json();$('msg').textContent='';
+  draw(PA,`LIVE · policy ${d.policy} · seed ${d.seed} · ${d.frame.t}/${d.end} s`,d.links,d.frame)}catch(e){$('msg').textContent='Waiting for live.json … start run_policy.py with --live'}}
+function setMode(m){mode=m;$('bLive').classList.toggle('on',m==='live');$('bRep').classList.toggle('on',m==='replay');
+  $('repCtl').style.display=m==='replay'?'inline-flex':'none';$('pb').style.display=m==='replay'?'':'none';
+  clearInterval(liveTimer);clearInterval(timer);
+  if(m==='live'){pollLive();liveTimer=setInterval(pollLive,1000)}else{startReplay()}}
+async function load(file){const r=await fetch('results/'+file);return r.json()}
+async function startReplay(){
+  try{index=await (await fetch('results/index.json?'+Date.now(),{cache:'no-store'})).json()}catch(e){$('msg').textContent='No recordings yet: run run_policy.py first';return}
+  $('msg').textContent='';const opts=index.map((x,i)=>`<option value="${i}">${x.policy} · seed ${x.seed}</option>`).join('');
+  $('selA').innerHTML=opts;$('selB').innerHTML=opts;
+  const j=index.findIndex((x,i)=>i>0&&x.seed===index[0].seed&&x.policy!==index[0].policy);$('selB').value=j>=0?j:0;
+  $('selA').onchange=$('selB').onchange=loadBoth;await loadBoth()}
+async function loadBoth(){A=await load(index[$('selA').value].file);B=await load(index[$('selB').value].file);
+  idx=0;$('slider').max=Math.max(A.frames.length,B.frames.length)-1;$('slider').value=0;show();
+  clearInterval(timer);timer=setInterval(tick,1000/parseFloat($('spd').value))}
+function tick(){if(!playing)return;const m=parseInt($('slider').max);if(idx<m){idx++;$('slider').value=idx;show()}}
+function show(){[[A,PA],[B,PB]].forEach(([d,P])=>{if(!d)return;const f=d.frames[Math.min(idx,d.frames.length-1)];draw(P,`${d.policy} · seed ${d.seed}`,d.links,f)});$('tt').textContent=idx+' s'}
+$('bLive').onclick=()=>setMode('live');$('bRep').onclick=()=>setMode('replay');
+$('bPlay').onclick=()=>{playing=!playing;$('bPlay').textContent=playing?'Pause':'Play'};
+$('slider').oninput=e=>{idx=parseInt(e.target.value);show()};
+$('spd').onchange=()=>{clearInterval(timer);timer=setInterval(tick,1000/parseFloat($('spd').value))};
+fetch('results/index.json',{cache:'no-store'}).then(r=>r.ok?setMode('replay'):setMode('live')).catch(()=>setMode('live'));
+</script></body></html>
